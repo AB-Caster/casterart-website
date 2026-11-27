@@ -347,6 +347,14 @@ const TOAST_HTML = `<div class="toast" id="toast"></div>`;
 
 document.addEventListener('DOMContentLoaded', () => {
   fixRelativeLinksForNestedPages();
+
+  // Preload Turnstile early on the commissions page.
+  if (document.getElementById('commissionForm')) {
+    loadTurnstileScript().catch(function(err) {
+      console.warn('Turnstile preload failed:', err);
+    });
+  }
+
   injectElement('nav-placeholder', withBase(NAV_HTML));
   injectElement('footer-placeholder', withBase(FOOTER_HTML));
   injectElement('popup-placeholder', withBase(POPUP_HTML));
@@ -1089,8 +1097,13 @@ async function handleCommissionSubmit(event){
   const oldText = button ? button.textContent : '';
   if(button){ button.disabled = true; button.textContent = 'Sending Inquiry...'; }
 
-  try{
-    const attachments = await Promise.all(files.map(fileToBase64Attachment));
+   try{
+    // Prepare attachments and verification at the same time.
+    const [attachments, turnstileToken] = await Promise.all([
+      Promise.all(files.map(fileToBase64Attachment)),
+      getTurnstileToken('commission_inquiry')
+    ]);
+
     const payload = {
       inquiry: {
         name: getFieldValue('cf-name'),
@@ -1107,7 +1120,7 @@ async function handleCommissionSubmit(event){
         vision: getFieldValue('cf-vision')
       },
       attachments,
-      turnstileToken: await getTurnstileToken('commission_inquiry')
+      turnstileToken
     };
 
     const resp = await fetch('/.netlify/functions/commission-inquiry',{
